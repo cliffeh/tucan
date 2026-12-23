@@ -1,1 +1,4 @@
+# generated files
 /target
+site
+site.rs
