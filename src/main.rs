@@ -62,12 +62,12 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
         let entry = entry?;
         if entry.file_type().is_file() {
             // route_count += 1;
-            let path = format!("/{}", entry.relative_path().display());
+            let uri = format!("/{}", entry.relative_path().display());
             let data_path = format!("{}", entry.path().canonicalize()?.display());
 
             routes.push(quote! {
                 Route {
-                    uri: Cow::Borrowed(#path),
+                    uri: Cow::Borrowed(#uri),
                     data: Cow::Borrowed(include_bytes!(#data_path)),
                 }
             });
@@ -130,11 +130,11 @@ fn main() -> Result<(), TucanError> {
                 let entry = entry?;
                 if entry.file_type().is_file() {
                     // route_count += 1;
-                    let path = format!("/{}", entry.relative_path().display());
+                    let uri = format!("/{}", entry.relative_path().display());
                     let data_path = format!("{}", entry.path().canonicalize()?.display());
 
                     routes.push(Route {
-                        uri: Cow::Owned(path),
+                        uri: Cow::Owned(uri),
                         data: Cow::Owned(fs::read(data_path)?),
                     });
                 }
