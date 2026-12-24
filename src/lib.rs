@@ -1,14 +1,14 @@
-use std::{collections::HashMap, thread};
+use std::{borrow::Cow, collections::HashMap, thread};
 
 struct Route<'r> {
-    uri: &'r str,
-    data: &'r [u8],
+    uri: Cow<'r, str>,
+    data: Cow<'r, [u8]>,
 }
 
 fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'r>> {
     let mut route_map = HashMap::with_capacity(routes.len());
     for route in routes {
-        route_map.insert(route.uri, route);
+        route_map.insert(route.uri.as_ref(), route);
     }
     route_map
 }

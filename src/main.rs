@@ -65,8 +65,8 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
 
             routes.push(quote! {
                 Route {
-                    uri: #path,
-                    data: include_bytes!(#data_path),
+                    uri: Cow::Borrowed(#path),
+                    data: Cow::Borrowed(include_bytes!(#data_path)),
                 }
             });
         }
