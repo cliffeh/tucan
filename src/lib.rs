@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-pub struct Route {
-    path: &'static str,
-    data: &'static [u8],
+struct Route<'r> {
+    path: &'r str,
+    data: &'r [u8],
 }
 
-pub fn serve(route_map: &HashMap<&'static str, &'static Route>) {
+fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
     for route in route_map.iter() {
         println!(
             "Path: {}, Route.path: {}, Data Length: {}",

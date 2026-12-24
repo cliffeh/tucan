@@ -1,6 +1,5 @@
 use clap::{Parser, Subcommand};
 use quote::quote;
-use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -8,8 +7,8 @@ use std::process::{Command, Stdio};
 use thiserror::Error;
 use walkdir::WalkDir;
 
-const MAIN_TEMPLATE: &'static str = include_str!("../assets/main.template.rs");
-const SERVE_TEMPLATE: &'static str = include_str!("../src/lib.rs");
+const MAIN_TEMPLATE: &str = include_str!("../assets/main.template.rs");
+const SERVE_TEMPLATE: &str = include_str!("../src/lib.rs");
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -29,7 +28,7 @@ struct Args {
 #[derive(Subcommand)]
 enum Commands {
     /// Builds a binary capable of serving your static content
-    Compile {
+    Build {
         /// Path containing the static files to embed
         path: PathBuf,
     },
@@ -46,7 +45,7 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
     let top_matter = quote! {
         use std::sync::LazyLock;
 
-        static ROUTE_MAP: LazyLock<HashMap<&'static str, &'static Route>> = LazyLock::new(|| populate_routes());
+        static ROUTE_MAP: LazyLock<HashMap<&str, &Route>> = LazyLock::new(|| populate_routes());
     };
 
     for entry in WalkDir::new(path) {
@@ -67,13 +66,13 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
     let route_count = routes.len();
 
     let all_routes = quote! {
-        static ROUTES: &'static [Route; #route_count] = &[
+        static ROUTES: &[Route; #route_count] = &[
         #(#routes),*
         ];
     };
 
     let populate_routes = quote! {
-        fn populate_routes() -> HashMap<&'static str, &'static Route> {
+        fn populate_routes<'r>() -> HashMap<&'r str, &'r Route<'r>> {
             let mut routes = HashMap::with_capacity(#route_count);
             for route in ROUTES {
                 routes.insert(route.path, route);
@@ -137,7 +136,7 @@ fn main() -> Result<(), TucanError> {
     let mut output = args.output;
 
     match args.command {
-        Commands::Compile { path } => {
+        Commands::Build { path } => {
             let code = generate_code(&path, &template)?;
             compile_code(code, output)
         }
