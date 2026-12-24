@@ -1,14 +1,17 @@
 use clap::{Parser, Subcommand};
 use quote::quote;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use tempfile::NamedTempFile;
 use thiserror::Error;
 use walkdir::WalkDir;
 
 const MAIN_TEMPLATE: &str = include_str!("../assets/main.template.rs");
 const SERVE_TEMPLATE: &str = include_str!("../src/lib.rs");
+// TODO find a better way to handle this...
+const DEFAULT_CRATE_NAME: &str = "default";
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -30,6 +33,11 @@ enum Commands {
     /// Builds a binary capable of serving your static content
     Build {
         /// Path containing the static files to embed
+        path: PathBuf,
+    },
+    /// Starts a development server
+    Serve {
+        /// Path containing the static files to serve
         path: PathBuf,
     },
     /// Outputs source code without compiling it (for debugging)
@@ -78,40 +86,24 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
 }
 
 fn compile_code(code: String, output: PathBuf) -> Result<(), TucanError> {
-    let mut cmd = Command::new("rustc")
+    let mut tmp = NamedTempFile::new()?;
+    tmp.write_all(&code.into_bytes())?;
+
+    let status = Command::new("rustc")
+        .arg("--crate-name")
+        .arg(DEFAULT_CRATE_NAME)
         .arg("-o")
-        .arg(output)
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .arg(&output)
+        .arg(tmp.path())
+        .status()?;
 
-    if let Some(mut stdin) = cmd.stdin.take() {
-        stdin.write_all(code.as_bytes())?;
+    if status.success() {
+        Ok(())
+    } else if let Some(code) = status.code() {
+        Err(TucanError::CompileError(code.to_string()))
     } else {
-        return Err(TucanError::CompileError(
-            "could not get stdin for rustcc!".into(),
-        ));
+        Err(TucanError::CompileError("unknown".into()))
     }
-
-    if let Some(mut stdout) = cmd.stdout {
-        let mut buf = String::new();
-        stdout.read_to_string(&mut buf)?;
-        for line in buf.lines() {
-            println!("rustc (stderr): {}", line);
-        }
-    }
-
-    if let Some(mut stderr) = cmd.stderr {
-        let mut buf = String::new();
-        stderr.read_to_string(&mut buf)?;
-        for line in buf.lines() {
-            eprintln!("rustc (stderr): {}", line);
-        }
-    }
-
-    Ok(())
 }
 
 fn main() -> Result<(), TucanError> {
@@ -129,6 +121,23 @@ fn main() -> Result<(), TucanError> {
         Commands::Build { path } => {
             let code = generate_code(&path, &template)?;
             compile_code(code, output)
+        }
+        // TODO there should be a better way to do this than shelling out...
+        Commands::Serve { path } => {
+            let code = generate_code(&path, &template)?;
+            let tmp = NamedTempFile::new()?;
+            compile_code(code, tmp.path().to_path_buf())?;
+
+            // TODO args
+            let status = Command::new(tmp.path()).status()?;
+
+            if status.success() {
+                Ok(())
+            } else if let Some(code) = status.code() {
+                Err(TucanError::CompileError(code.to_string()))
+            } else {
+                Err(TucanError::CompileError("unknown".into()))
+            }
         }
         Commands::Source { path } => {
             output.add_extension("rs");

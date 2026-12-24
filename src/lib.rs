@@ -21,12 +21,12 @@ fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
 
 // TODO make this actually respond to HTTP calls
 fn handle_client<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
-    for route in route_map.iter() {
+    for (uri, route) in route_map.iter() {
         println!(
-            "Path: {}, Route.path: {}, Data Length: {}",
-            route.0,
-            route.1.uri,
-            route.1.data.len()
+            "URI: {}, Route.uri: {}, Data Length: {}",
+            uri,
+            route.uri,
+            route.data.len()
         );
     }
 }
