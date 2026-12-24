@@ -45,7 +45,7 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
     let top_matter = quote! {
         use std::sync::LazyLock;
 
-        static ROUTE_MAP: LazyLock<HashMap<&str, &Route>> = LazyLock::new(|| populate_routes());
+        static ROUTE_MAP: LazyLock<HashMap<&str, &Route>> = LazyLock::new(|| create_route_map(ROUTES));
     };
 
     for entry in WalkDir::new(path) {
@@ -57,7 +57,7 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
 
             routes.push(quote! {
                 Route {
-                    path: #path,
+                    uri: #path,
                     data: include_bytes!(#data_path),
                 }
             });
@@ -71,19 +71,9 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
         ];
     };
 
-    let populate_routes = quote! {
-        fn populate_routes<'r>() -> HashMap<&'r str, &'r Route<'r>> {
-            let mut routes = HashMap::with_capacity(#route_count);
-            for route in ROUTES {
-                routes.insert(route.path, route);
-            }
-            routes
-        }
-    };
-
     Ok(format!(
-        "{}\n{}\n{}\n{}\n{}\n",
-        top_matter, SERVE_TEMPLATE, main_template, all_routes, populate_routes
+        "{}\n{}\n{}\n{}\n",
+        top_matter, SERVE_TEMPLATE, main_template, all_routes
     ))
 }
 
