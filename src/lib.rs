@@ -1,11 +1,12 @@
 use std::{borrow::Cow, collections::HashMap, thread};
 
-struct Route<'r> {
-    uri: Cow<'r, str>,
-    data: Cow<'r, [u8]>,
+// TODO impl new, make members private
+pub struct Route<'r> {
+    pub uri: Cow<'r, str>,
+    pub data: Cow<'r, [u8]>,
 }
 
-fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'r>> {
+pub fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'r>> {
     let mut route_map = HashMap::with_capacity(routes.len());
     for route in routes {
         route_map.insert(route.uri.as_ref(), route);
@@ -13,7 +14,8 @@ fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'r>> 
     route_map
 }
 
-fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
+// TODO this should probably return errors?
+pub fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
     thread::scope(|s| {
         s.spawn(|| handle_client(route_map));
     });

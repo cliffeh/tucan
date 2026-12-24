@@ -1,11 +1,13 @@
 use clap::{Parser, Subcommand};
 use quote::quote;
+use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::Command;
 use tempfile::NamedTempFile;
 use thiserror::Error;
+use tucan::{Route, create_route_map, serve};
 use walkdir::WalkDir;
 
 const MAIN_TEMPLATE: &str = include_str!("../assets/main.template.rs");
@@ -122,22 +124,26 @@ fn main() -> Result<(), TucanError> {
             let code = generate_code(&path, &template)?;
             compile_code(code, output)
         }
-        // TODO there should be a better way to do this than shelling out...
         Commands::Serve { path } => {
-            let code = generate_code(&path, &template)?;
-            let tmp = NamedTempFile::new()?;
-            compile_code(code, tmp.path().to_path_buf())?;
+            let mut routes: Vec<Route> = vec![];
+            for entry in WalkDir::new(path) {
+                let entry = entry?;
+                if entry.file_type().is_file() {
+                    // route_count += 1;
+                    let path = format!("/{}", entry.relative_path().display());
+                    let data_path = format!("{}", entry.path().canonicalize()?.display());
 
-            // TODO args
-            let status = Command::new(tmp.path()).status()?;
-
-            if status.success() {
-                Ok(())
-            } else if let Some(code) = status.code() {
-                Err(TucanError::CompileError(code.to_string()))
-            } else {
-                Err(TucanError::CompileError("unknown".into()))
+                    routes.push(Route {
+                        uri: Cow::Owned(path),
+                        data: Cow::Owned(fs::read(data_path)?),
+                    });
+                }
             }
+
+            let route_map = create_route_map(&routes);
+            serve(&route_map);
+
+            Ok(())
         }
         Commands::Source { path } => {
             output.add_extension("rs");
