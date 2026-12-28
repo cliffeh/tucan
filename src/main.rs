@@ -54,14 +54,19 @@ struct RouteEntry {
     data_path: String,
 }
 
-fn walk_files(path: &PathBuf) -> impl Iterator<Item = Result<RouteEntry, walkdir::Error>> {
+fn walk_files(path: &PathBuf) -> impl Iterator<Item = Result<RouteEntry, TucanError>> {
     WalkDir::new(path).into_iter().filter_map(|res| match res {
-        Ok(entry) if entry.file_type().is_file() => Some(Ok(RouteEntry {
-            uri: format!("/{}", entry.relative_path().display()),
-            data_path: format!("{}", entry.path().display()),
-        })),
+        Ok(entry) if entry.file_type().is_file() => Some({
+            match entry.path().canonicalize() {
+                Ok(canonical_path) => Ok(RouteEntry {
+                    uri: format!("/{}", entry.relative_path().display()),
+                    data_path: format!("{}", canonical_path.display()),
+                }),
+                Err(e) => Err(TucanError::from(e)),
+            }
+        }),
         Ok(_entry) => None,
-        Err(e) => Some(Err(e)),
+        Err(e) => Some(Err(TucanError::from(e))),
     })
 }
 
