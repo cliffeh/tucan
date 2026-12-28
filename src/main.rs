@@ -49,6 +49,22 @@ enum Commands {
     },
 }
 
+struct RouteEntry {
+    uri: String,
+    data_path: String,
+}
+
+fn walk_files(path: &PathBuf) -> impl Iterator<Item = Result<RouteEntry, walkdir::Error>> {
+    WalkDir::new(path).into_iter().filter_map(|res| match res {
+        Ok(entry) if entry.file_type().is_file() => Some(Ok(RouteEntry {
+            uri: format!("/{}", entry.relative_path().display()),
+            data_path: format!("{}", entry.path().display()),
+        })),
+        Ok(_entry) => None,
+        Err(e) => Some(Err(e)),
+    })
+}
+
 fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanError> {
     let mut routes = Vec::new();
 
@@ -58,20 +74,18 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
         static ROUTE_MAP: LazyLock<HashMap<&str, &Route>> = LazyLock::new(|| create_route_map(ROUTES));
     };
 
-    for entry in WalkDir::new(path) {
+    for entry in walk_files(path) {
+        // TODO add an option to allow the user to skip/warn on errors
         let entry = entry?;
-        if entry.file_type().is_file() {
-            // route_count += 1;
-            let uri = format!("/{}", entry.relative_path().display());
-            let data_path = format!("{}", entry.path().canonicalize()?.display());
+        let uri = entry.uri;
+        let data_path = entry.data_path;
 
-            routes.push(quote! {
-                Route {
-                    uri: Cow::Borrowed(#uri),
-                    data: Cow::Borrowed(include_bytes!(#data_path)),
-                }
-            });
-        }
+        routes.push(quote! {
+            Route {
+                uri: Cow::Borrowed(#uri),
+                data: Cow::Borrowed(include_bytes!(#data_path)),
+            }
+        });
     }
     let route_count = routes.len();
 
@@ -126,18 +140,14 @@ fn main() -> Result<(), TucanError> {
         }
         Commands::Serve { path } => {
             let mut routes: Vec<Route> = vec![];
-            for entry in WalkDir::new(path) {
+            for entry in walk_files(&path) {
+                // TODO add an option to allow the user to skip/warn on errors
                 let entry = entry?;
-                if entry.file_type().is_file() {
-                    // route_count += 1;
-                    let uri = format!("/{}", entry.relative_path().display());
-                    let data_path = format!("{}", entry.path().canonicalize()?.display());
 
-                    routes.push(Route {
-                        uri: Cow::Owned(uri),
-                        data: Cow::Owned(fs::read(data_path)?),
-                    });
-                }
+                routes.push(Route {
+                    uri: Cow::Owned(entry.uri),
+                    data: Cow::Owned(fs::read(entry.data_path)?),
+                });
             }
 
             let route_map = create_route_map(&routes);
