@@ -101,6 +101,31 @@ fn route_map_last_duplicate_uri_wins() {
     assert_eq!(route_map["/dup"].status_code, Some(301));
 }
 
+// --- dump_routes ---
+
+#[test]
+fn dump_lists_routes_sorted_by_uri() {
+    let routes = routes();
+    let route_map = create_route_map(&routes);
+    let mut out = Vec::new();
+    dump_routes(&route_map, &mut out).unwrap();
+
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "200 /default-status (2 bytes)\n\
+         301 /foo [Location: /foo/]\n\
+         200 /multi (0 bytes) [X-One: 1] [X-Two: 2]\n\
+         200 /page.html (14 bytes)\n"
+    );
+}
+
+#[test]
+fn dump_of_no_routes_is_empty() {
+    let mut out = Vec::new();
+    dump_routes(&create_route_map(&[]), &mut out).unwrap();
+    assert!(out.is_empty());
+}
+
 // --- reason_phrase ---
 
 #[test]

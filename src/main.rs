@@ -1,13 +1,14 @@
 use clap::{Parser, Subcommand};
 use quote::quote;
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::Command;
 use tempfile::NamedTempFile;
 use thiserror::Error;
-use tucan::{Route, create_route_map, serve};
+use tucan::{Route, create_route_map, dump_routes, serve};
 use walkdir::WalkDir;
 
 const MAIN_TEMPLATE: &str = include_str!("../assets/main.template.rs");
@@ -45,6 +46,11 @@ enum Commands {
         /// Address to listen on
         #[arg(short, long, default_value = tucan::DEFAULT_BIND_ADDR)]
         bind: String,
+    },
+    /// Prints the routes that would be served, then exits
+    Dump {
+        /// Path containing the static files to list
+        path: PathBuf,
     },
     /// Outputs source code without compiling it (for debugging)
     Source {
@@ -189,6 +195,43 @@ fn compile_code(code: String, output: PathBuf) -> Result<(), TucanError> {
     }
 }
 
+/// Loads the routes for the files in `path` and passes them to `f`.
+fn with_routes(
+    path: &PathBuf,
+    f: impl FnOnce(&HashMap<&str, &Route>) -> Result<(), TucanError>,
+) -> Result<(), TucanError> {
+    // TODO add an option to allow the user to skip/warn on errors
+    let entries = walk_files(path).collect::<Result<Vec<_>, _>>()?;
+
+    // NB Route borrows its headers, so they need to live somewhere for as long
+    // as the routes do
+    let headers: Vec<Vec<(&str, &str)>> = entries
+        .iter()
+        .map(|entry| {
+            entry
+                .headers
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str()))
+                .collect()
+        })
+        .collect();
+
+    let mut routes: Vec<Route> = Vec::with_capacity(entries.len());
+    for (entry, headers) in entries.iter().zip(&headers) {
+        routes.push(Route {
+            uri: Cow::Borrowed(&entry.uri),
+            status_code: entry.status_code,
+            headers,
+            data: match &entry.data_path {
+                Some(data_path) => Some(Cow::Owned(fs::read(data_path)?)),
+                None => None,
+            },
+        });
+    }
+
+    f(&create_route_map(&routes))
+}
+
 fn main() -> Result<(), TucanError> {
     let args = Args::parse();
 
@@ -206,40 +249,13 @@ fn main() -> Result<(), TucanError> {
             compile_code(code, output)
         }
         Commands::Serve { path, bind } => {
-            // TODO add an option to allow the user to skip/warn on errors
-            let entries = walk_files(&path).collect::<Result<Vec<_>, _>>()?;
-
-            // NB Route borrows its headers, so they need to live somewhere for the
-            // lifetime of the server
-            let headers: Vec<Vec<(&str, &str)>> = entries
-                .iter()
-                .map(|entry| {
-                    entry
-                        .headers
-                        .iter()
-                        .map(|(name, value)| (name.as_str(), value.as_str()))
-                        .collect()
-                })
-                .collect();
-
-            let mut routes: Vec<Route> = Vec::with_capacity(entries.len());
-            for (entry, headers) in entries.iter().zip(&headers) {
-                routes.push(Route {
-                    uri: Cow::Borrowed(&entry.uri),
-                    status_code: entry.status_code,
-                    headers,
-                    data: match &entry.data_path {
-                        Some(data_path) => Some(Cow::Owned(fs::read(data_path)?)),
-                        None => None,
-                    },
-                });
-            }
-
-            let route_map = create_route_map(&routes);
-            serve(&route_map, &bind)?;
-
-            Ok(())
+            with_routes(&path, |route_map| Ok(serve(route_map, &bind)?))
         }
+        Commands::Dump { path } => with_routes(&path, |route_map| {
+            // NB errors (e.g. a closed pipe from `| head`) are deliberately ignored
+            let _ = dump_routes(route_map, &mut io::stdout().lock());
+            Ok(())
+        }),
         Commands::Source { path } => {
             output.add_extension("rs");
             let code = generate_code(&path, &template)?;

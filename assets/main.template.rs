@@ -1,5 +1,6 @@
 fn main() {
     let mut bind_addr = String::from(DEFAULT_BIND_ADDR);
+    let mut dump = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -8,12 +9,19 @@ fn main() {
                 Some(addr) => bind_addr = addr,
                 None => exit_with_usage(&format!("missing address for {}", arg)),
             },
+            "-d" | "--dump" => dump = true,
             "-h" | "--help" => {
                 println!("{}", usage());
                 return;
             }
             _ => exit_with_usage(&format!("unexpected argument: {}", arg)),
         }
+    }
+
+    if dump {
+        // NB errors (e.g. a closed pipe from `| head`) are deliberately ignored
+        let _ = dump_routes(&ROUTE_MAP, &mut std::io::stdout().lock());
+        return;
     }
 
     if let Err(e) = serve(&ROUTE_MAP, &bind_addr) {
@@ -35,7 +43,10 @@ fn usage() -> String {
         .map_or(arg0.clone(), |name| name.to_string_lossy().into_owned());
 
     format!(
-        "usage: {} [-b|--bind ADDRESS] (default: {})",
-        name, DEFAULT_BIND_ADDR
+        "usage: {name} [-b|--bind ADDRESS] [-d|--dump]
+
+  -b, --bind ADDRESS  address to listen on (default: {DEFAULT_BIND_ADDR})
+  -d, --dump          print all routes and exit
+  -h, --help          print this help and exit"
     )
 }

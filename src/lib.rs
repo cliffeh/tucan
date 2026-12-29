@@ -24,6 +24,27 @@ pub fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'
     route_map
 }
 
+/// Writes one line per route, sorted by URI: its status, URI, body size (if
+/// it has a body) and headers, e.g. `301 /docs [Location: /docs/]`.
+pub fn dump_routes(route_map: &HashMap<&str, &Route>, out: &mut impl Write) -> io::Result<()> {
+    let mut uris: Vec<&str> = route_map.keys().copied().collect();
+    uris.sort_unstable();
+
+    for uri in uris {
+        let route = route_map[uri];
+        write!(out, "{} {}", route.status_code.unwrap_or(200), uri)?;
+        if let Some(data) = &route.data {
+            write!(out, " ({} bytes)", data.len())?;
+        }
+        for (name, value) in route.headers {
+            write!(out, " [{}: {}]", name, value)?;
+        }
+        writeln!(out)?;
+    }
+
+    Ok(())
+}
+
 #[derive(Debug)]
 struct Log {
     client_ip: IpAddr,
@@ -47,6 +68,8 @@ impl Log {
 
 pub fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>, bind_addr: &str) -> io::Result<()> {
     let listener = TcpListener::bind(bind_addr)?;
+    // NB reports the actual address, e.g. the port chosen for "127.0.0.1:0"
+    println!("listening on http://{}", listener.local_addr()?);
 
     thread::scope(|s| {
         for mut incoming in listener.incoming() {
@@ -87,13 +110,22 @@ fn handle_tcp_stream<'r>(
 ) -> io::Result<Log> {
     let mut log = Log::new(stream.peer_addr()?.ip()); // timestamp: SystemTime::now()
 
-    let buf_reader = BufReader::new(&mut *stream);
     let mut request_line: String = String::new();
-    // NB 8kb seems like a reasonable limit for the request line
-    if buf_reader.take(8192).read_line(&mut request_line)? == 0 {
-        // EOF
-        return Ok(log);
-    };
+    {
+        // NB 8kb seems like a reasonable limit for the request line and headers
+        let mut reader = BufReader::new(&mut *stream).take(8192);
+        if reader.read_line(&mut request_line)? == 0 {
+            // EOF
+            return Ok(log);
+        };
+
+        // read (and discard) the headers too: closing the connection with
+        // unread data makes the OS reset it, which can lose our response
+        let mut header = String::new();
+        while reader.read_line(&mut header)? != 0 && !header.trim().is_empty() {
+            header.clear();
+        }
+    }
     log.request_line = request_line.trim().into();
 
     let mut parts = request_line.split_whitespace();
