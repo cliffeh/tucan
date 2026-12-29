@@ -51,23 +51,67 @@ enum Commands {
 
 struct RouteEntry {
     uri: String,
-    data_path: String,
+    status_code: Option<u16>,
+    headers: Vec<(String, String)>,
+    data_path: Option<String>,
+}
+
+impl RouteEntry {
+    /// A route that serves the contents of a file.
+    fn file(uri: String, data_path: String) -> Self {
+        RouteEntry {
+            uri,
+            status_code: Some(200),
+            headers: vec![],
+            data_path: Some(data_path),
+        }
+    }
+
+    /// A route that permanently redirects to `location`.
+    fn redirect(uri: String, location: String) -> Self {
+        RouteEntry {
+            uri,
+            status_code: Some(301),
+            headers: vec![("Location".into(), location)],
+            data_path: None,
+        }
+    }
 }
 
 fn walk_files(path: &PathBuf) -> impl Iterator<Item = Result<RouteEntry, TucanError>> {
-    WalkDir::new(path).into_iter().filter_map(|res| match res {
-        Ok(entry) if entry.file_type().is_file() => Some({
-            match entry.path().canonicalize() {
-                Ok(canonical_path) => Ok(RouteEntry {
-                    uri: format!("/{}", entry.relative_path().display()),
-                    data_path: format!("{}", canonical_path.display()),
-                }),
-                Err(e) => Err(TucanError::from(e)),
+    WalkDir::new(path)
+        .into_iter()
+        .flat_map(|res| -> Vec<Result<RouteEntry, TucanError>> {
+            let entry = match res {
+                Ok(entry) if entry.file_type().is_file() => entry,
+                Ok(_entry) => return vec![],
+                Err(e) => return vec![Err(TucanError::from(e))],
+            };
+
+            let data_path = match entry.path().canonicalize() {
+                Ok(canonical_path) => format!("{}", canonical_path.display()),
+                Err(e) => return vec![Err(TucanError::from(e))],
+            };
+
+            let uri = format!("/{}", entry.relative_path().display());
+            let mut routes = Vec::with_capacity(3);
+
+            // serve index pages at their directory's URI as well, and redirect
+            // the directory's URI without a trailing slash to it, e.g.:
+            //   /index.html     -> /
+            //   /foo/index.html -> /foo/ (and /foo redirects to /foo/)
+            if entry.file_name() == "index.html" {
+                if let Some(dir_uri) = uri.strip_suffix("index.html") {
+                    if let Some(bare_uri) = dir_uri.strip_suffix('/').filter(|u| !u.is_empty()) {
+                        routes.push(Ok(RouteEntry::redirect(bare_uri.into(), dir_uri.into())));
+                    }
+                    routes.push(Ok(RouteEntry::file(dir_uri.into(), data_path.clone())));
+                }
             }
-        }),
-        Ok(_entry) => None,
-        Err(e) => Some(Err(TucanError::from(e))),
-    })
+
+            routes.push(Ok(RouteEntry::file(uri, data_path)));
+            routes
+        })
 }
 
 fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanError> {
@@ -83,15 +127,29 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
         // TODO add an option to allow the user to skip/warn on errors
         let entry = entry?;
         let uri = entry.uri;
-        let data_path = entry.data_path;
+        let status_code = match entry.status_code {
+            Some(code) => quote! { Some(#code) },
+            None => quote! { None },
+        };
+        let headers = entry
+            .headers
+            .iter()
+            .map(|(name, value)| quote! { (#name, #value) });
+        let data = match entry.data_path {
+            Some(data_path) => quote! { Some(Cow::Borrowed(include_bytes!(#data_path))) },
+            None => quote! { None },
+        };
 
         routes.push(quote! {
             Route {
                 uri: Cow::Borrowed(#uri),
-                data: Cow::Borrowed(include_bytes!(#data_path)),
+                status_code: #status_code,
+                headers: &[#(#headers),*],
+                data: #data,
             }
         });
     }
+
     let route_count = routes.len();
 
     let all_routes = quote! {
@@ -144,14 +202,32 @@ fn main() -> Result<(), TucanError> {
             compile_code(code, output)
         }
         Commands::Serve { path } => {
-            let mut routes: Vec<Route> = vec![];
-            for entry in walk_files(&path) {
-                // TODO add an option to allow the user to skip/warn on errors
-                let entry = entry?;
+            // TODO add an option to allow the user to skip/warn on errors
+            let entries = walk_files(&path).collect::<Result<Vec<_>, _>>()?;
 
+            // NB Route borrows its headers, so they need to live somewhere for the
+            // lifetime of the server
+            let headers: Vec<Vec<(&str, &str)>> = entries
+                .iter()
+                .map(|entry| {
+                    entry
+                        .headers
+                        .iter()
+                        .map(|(name, value)| (name.as_str(), value.as_str()))
+                        .collect()
+                })
+                .collect();
+
+            let mut routes: Vec<Route> = Vec::with_capacity(entries.len());
+            for (entry, headers) in entries.iter().zip(&headers) {
                 routes.push(Route {
-                    uri: Cow::Owned(entry.uri),
-                    data: Cow::Owned(fs::read(entry.data_path)?),
+                    uri: Cow::Borrowed(&entry.uri),
+                    status_code: entry.status_code,
+                    headers,
+                    data: match &entry.data_path {
+                        Some(data_path) => Some(Cow::Owned(fs::read(data_path)?)),
+                        None => None,
+                    },
                 });
             }
 

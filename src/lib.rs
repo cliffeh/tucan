@@ -11,7 +11,9 @@ const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 
 pub struct Route<'r> {
     pub uri: Cow<'r, str>,
-    pub data: Cow<'r, [u8]>,
+    pub status_code: Option<u16>,
+    pub headers: &'r [(&'r str, &'r str)],
+    pub data: Option<Cow<'r, [u8]>>,
 }
 
 pub fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'r>> {
@@ -71,6 +73,16 @@ fn handle_incoming_client<'r>(
     }
 }
 
+fn reason_phrase(status_code: u16) -> &'static str {
+    match status_code {
+        200 => "OK",
+        301 => "Moved Permanently",
+        302 => "Found",
+        404 => "Not Found",
+        _ => "",
+    }
+}
+
 fn handle_tcp_stream<'r>(
     stream: &mut TcpStream,
     route_map: &'r HashMap<&'r str, &'r Route>,
@@ -95,29 +107,44 @@ fn handle_tcp_stream<'r>(
                 // TODO support other HTTP methods?
                 "GET" => {
                     if let Some(route) = route_map.get(target) {
-                        log.status_code = 200;
-                        stream.write_all(b"HTTP/1.1 200 OK\r\n")?;
+                        let status_code = route.status_code.unwrap_or(200);
+                        log.status_code = status_code;
+                        stream.write_all(
+                            format!(
+                                "HTTP/1.1 {} {}\r\n",
+                                status_code,
+                                reason_phrase(status_code)
+                            )
+                            .as_bytes(),
+                        )?;
 
-                        let response_size = route.data.len();
+                        for (name, value) in route.headers {
+                            stream.write_all(format!("{}: {}\r\n", name, value).as_bytes())?;
+                        }
+
+                        let data: &[u8] = route.data.as_deref().unwrap_or_default();
+                        let response_size = data.len();
                         log.response_size = Some(response_size);
-                        stream.write_all(b"Content-Length: ")?;
-                        stream.write_all(format!("{}", response_size).as_bytes())?;
-                        stream.write_all(b"\r\n")?;
+                        stream.write_all(
+                            format!("Content-Length: {}\r\n", response_size).as_bytes(),
+                        )?;
 
                         // TODO guess/write Content-Type
 
                         stream.write_all(b"\r\n")?;
-                        stream.write_all(&route.data)?;
+                        stream.write_all(data)?;
                     } else {
                         log.status_code = 404;
-                        stream.write_all(b"HTTP/1.1 404 Not Found\r\n")?;
+                        stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")?;
                     }
 
                     Ok(log)
                 }
                 _ => {
                     log.status_code = 405;
-                    stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\n")?;
+                    stream.write_all(
+                        b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n",
+                    )?;
 
                     Ok(log)
                 }
@@ -125,7 +152,7 @@ fn handle_tcp_stream<'r>(
         }
         _ => {
             log.status_code = 400;
-            stream.write_all(b"HTTP/1.1 400 Bad Request\r\n")?;
+            stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")?;
 
             Ok(log)
         }
