@@ -12,6 +12,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # debug info isn't needed in CI; skipping it makes builds and the cache smaller
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
 jobs:
   test:
     name: cargo test
@@ -19,11 +24,17 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # rustc is also needed at test time: the CLI tests run `tucan build`,
-      # which compiles the generated site with rustc
-      - uses: dtolnay/rust-toolchain@stable
+      # uses the runner's preinstalled stable Rust (updated with the runner
+      # image, typically within a couple of weeks of a release) rather than
+      # spending ~10s installing the latest. rustc is also needed at test time:
+      # the CLI tests compile a generated site with it
+      - name: Rust version
+        run: rustc --version
 
+      # PRs restore main's cache; only main saves, so PR caches don't crowd it out
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
         run: cargo test --all-targets
