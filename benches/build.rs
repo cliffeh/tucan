@@ -25,6 +25,17 @@ fn label(count: usize, size: usize) -> String {
     }
 }
 
+/// Files per second for the `files` groups, bytes per second for `build/size`.
+/// None for `codegen/size`: generated code only names each file's path, so
+/// file size shouldn't matter (and these benchmarks check it doesn't).
+fn throughput(group: &str, count: usize, size: usize) -> Option<Throughput> {
+    match group {
+        "codegen/size" => None,
+        "build/size" => Some(Throughput::Bytes((count * size) as u64)),
+        _ => Some(Throughput::Elements(count as u64)),
+    }
+}
+
 fn startup(c: &mut Criterion) {
     c.bench_function("startup (tucan --version)", |b| {
         b.iter(|| run_tucan(&["--version"]))
@@ -41,7 +52,9 @@ fn codegen(c: &mut Criterion) {
         for &(count, size) in shapes {
             let site = generate_site(count, size);
             let site = site.path().to_str().unwrap().to_string();
-            group.throughput(Throughput::Elements(count as u64));
+            if let Some(throughput) = throughput(name, count, size) {
+                group.throughput(throughput);
+            }
             group.bench_with_input(
                 BenchmarkId::from_parameter(label(count, size)),
                 &site,
@@ -65,7 +78,9 @@ fn build(c: &mut Criterion) {
         for &(count, size) in shapes {
             let site = generate_site(count, size);
             let site = site.path().to_str().unwrap().to_string();
-            group.throughput(Throughput::Elements(count as u64));
+            if let Some(throughput) = throughput(name, count, size) {
+                group.throughput(throughput);
+            }
             group.bench_with_input(
                 BenchmarkId::from_parameter(label(count, size)),
                 &site,
