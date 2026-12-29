@@ -54,4 +54,5 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
-        run: /usr/bin/time -f "cargo test: %es" cargo test --all-targets
+        run: |
+          /usr/bin/time -f "cargo test: %es" cargo test --all-targets
