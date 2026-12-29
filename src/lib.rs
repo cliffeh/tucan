@@ -1,7 +1,6 @@
 use std::{
     borrow::Cow,
     collections::HashMap,
-    fmt::Display,
     io::{self, BufRead, BufReader, Read, Write},
     net::{IpAddr, TcpListener, TcpStream},
     thread,
@@ -24,22 +23,18 @@ pub fn create_route_map<'r>(routes: &'r [Route]) -> HashMap<&'r str, &'r Route<'
 }
 
 #[derive(Debug)]
-struct Log<'l> {
+struct Log {
     client_ip: IpAddr,
-    identity: &'l str, // unused; always "-"
-    user_id: &'l str,  // unused; always "-"
     timestamp: SystemTime,
     request_line: String,
     status_code: u16, // TODO consider an enum?
     response_size: Option<usize>,
 }
 
-impl<'l> Log<'l> {
+impl Log {
     fn new(client_ip: IpAddr) -> Self {
         Log {
             client_ip,
-            identity: "-",
-            user_id: "-",
             timestamp: SystemTime::now(),
             request_line: Default::default(),
             status_code: Default::default(),
@@ -47,13 +42,6 @@ impl<'l> Log<'l> {
         }
     }
 }
-
-// impl<'l> Display for Log<'l> {
-//     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-//         // write!(f, "{} {} {}", self.client_ip, self.identity, self.user_id)
-//         write!(f, "{}", self)
-//     }
-// }
 
 // TODO this should probably return errors?
 pub fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
@@ -74,7 +62,7 @@ fn handle_incoming_client<'r>(
     route_map: &'r HashMap<&'r str, &'r Route>,
 ) {
     match incoming {
-        Ok(stream) => match handle_client(stream, route_map) {
+        Ok(stream) => match handle_tcp_stream(stream, route_map) {
             Ok(log) => println!("{:?}", log),
             Err(e) => eprintln!("{}", e),
         },
@@ -83,10 +71,10 @@ fn handle_incoming_client<'r>(
     }
 }
 
-fn handle_client<'r>(
+fn handle_tcp_stream<'r>(
     stream: &mut TcpStream,
     route_map: &'r HashMap<&'r str, &'r Route>,
-) -> io::Result<Log<'r>> {
+) -> io::Result<Log> {
     let mut log = Log::new(stream.peer_addr()?.ip()); // timestamp: SystemTime::now()
 
     let buf_reader = BufReader::new(&mut *stream);
@@ -96,7 +84,7 @@ fn handle_client<'r>(
         // EOF
         return Ok(log);
     };
-    log.request_line = request_line.clone();
+    log.request_line = request_line.trim().into();
 
     let mut parts = request_line.split_whitespace();
 
@@ -107,8 +95,8 @@ fn handle_client<'r>(
                 // TODO support other HTTP methods?
                 "GET" => {
                     if let Some(route) = route_map.get(target) {
-                        stream.write_all(b"HTTP/1.1 200 OK\r\n")?;
                         log.status_code = 200;
+                        stream.write_all(b"HTTP/1.1 200 OK\r\n")?;
 
                         let response_size = route.data.len();
                         log.response_size = Some(response_size);
@@ -124,11 +112,13 @@ fn handle_client<'r>(
                         log.status_code = 404;
                         stream.write_all(b"HTTP/1.1 404 Not Found\r\n")?;
                     }
+
                     Ok(log)
                 }
                 _ => {
-                    stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\n")?;
                     log.status_code = 405;
+                    stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\n")?;
+
                     Ok(log)
                 }
             }
@@ -136,6 +126,7 @@ fn handle_client<'r>(
         _ => {
             log.status_code = 400;
             stream.write_all(b"HTTP/1.1 400 Bad Request\r\n")?;
+
             Ok(log)
         }
     }

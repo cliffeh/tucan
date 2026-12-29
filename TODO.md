@@ -1,8 +1,10 @@
 # TODO
 
-* content-type guessing
-* logging/error handling for requests
-* default index pages!
+* content-type guessing (and respecting Accept header?)
+  * ...respecting any headers at all?
+* improved error handling
+* improved logging
+* default index pages
 * TESTS!
 * add basic command-line options to [main.template.rs](./assets/main.template.rs)
   * bind, dump, help, et al
