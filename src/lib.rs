@@ -158,3 +158,8 @@ fn handle_tcp_stream<'r>(
         }
     }
 }
+
+// NB kept in a separate file so the tests aren't embedded in generated sites
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;
