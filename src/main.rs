@@ -13,14 +13,19 @@ use walkdir::WalkDir;
 
 const MAIN_TEMPLATE: &str = include_str!("../assets/main.template.rs");
 const SERVE_TEMPLATE: &str = include_str!("../src/lib.rs");
-// TODO find a better way to handle this...
-const DEFAULT_CRATE_NAME: &str = "default";
+
+const DEFAULT_BINARY_NAME: &str = "site";
+const DEFAULT_CRATE_NAME: &str = "site";
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
 struct Args {
+    /// Crate name for the generated code
+    #[arg(short, long, default_value = DEFAULT_CRATE_NAME)]
+    crate_name: String,
+
     /// Output path for the results (note: automatically appends a .rs extension for source builds)
-    #[arg(short, long, default_value = "site")]
+    #[arg(short, long, default_value = DEFAULT_BINARY_NAME)]
     output: PathBuf,
 
     /// Specify a code generation template to use instead of the built-in template (EXPERTS ONLY)
@@ -174,13 +179,13 @@ fn generate_code(path: &PathBuf, main_template: &str) -> Result<String, TucanErr
     ))
 }
 
-fn compile_code(code: String, output: PathBuf) -> Result<(), TucanError> {
+fn compile_code(code: String, crate_name: String, output: PathBuf) -> Result<(), TucanError> {
     let mut tmp = NamedTempFile::new()?;
     tmp.write_all(&code.into_bytes())?;
 
     let status = Command::new("rustc")
         .arg("--crate-name")
-        .arg(DEFAULT_CRATE_NAME)
+        .arg(crate_name)
         .arg("-o")
         .arg(&output)
         .arg(tmp.path())
@@ -246,7 +251,7 @@ fn main() -> Result<(), TucanError> {
     match args.command {
         Commands::Build { path } => {
             let code = generate_code(&path, &template)?;
-            compile_code(code, output)
+            compile_code(code, args.crate_name, output)
         }
         Commands::Serve { path, bind } => {
             with_routes(&path, |route_map| Ok(serve(route_map, &bind)?))
