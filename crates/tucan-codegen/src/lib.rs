@@ -67,13 +67,13 @@ pub fn walk_files(path: &Path) -> impl Iterator<Item = Result<RouteEntry, TucanE
             // the directory's URI without a trailing slash to it, e.g.:
             //   /index.html     -> /
             //   /foo/index.html -> /foo/ (and /foo redirects to /foo/)
-            if entry.file_name() == "index.html" {
-                if let Some(dir_uri) = uri.strip_suffix("index.html") {
-                    if let Some(bare_uri) = dir_uri.strip_suffix('/').filter(|u| !u.is_empty()) {
-                        routes.push(Ok(RouteEntry::redirect(bare_uri.into(), dir_uri.into())));
-                    }
-                    routes.push(Ok(RouteEntry::file(dir_uri.into(), data_path.clone())));
+            if entry.file_name() == "index.html"
+                && let Some(dir_uri) = uri.strip_suffix("index.html")
+            {
+                if let Some(bare_uri) = dir_uri.strip_suffix('/').filter(|u| !u.is_empty()) {
+                    routes.push(Ok(RouteEntry::redirect(bare_uri.into(), dir_uri.into())));
                 }
+                routes.push(Ok(RouteEntry::file(dir_uri.into(), data_path.clone())));
             }
 
             routes.push(Ok(RouteEntry::file(uri, data_path)));
