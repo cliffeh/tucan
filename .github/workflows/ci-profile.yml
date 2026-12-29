@@ -19,9 +19,9 @@ jobs:
             env "$@" cargo test --all-targets --no-run -q 2>/dev/null   # warm deps for this profile
             for i in 1 2 3; do
               env "$@" cargo clean -q -p tucan
-              /usr/bin/time -f "$(rustc --version | cut -d' ' -f2) $label fresh tucan build: %es" env "$@" cargo test --all-targets --no-run -q 2>/dev/null
+              /usr/bin/time -a -o times.txt -f "$(rustc --version | cut -d' ' -f2) $label fresh tucan build: %es" env "$@" cargo test --all-targets --no-run -q 2>/dev/null
             done
-            /usr/bin/time -f "$(rustc --version | cut -d' ' -f2) $label run tests: %es" env "$@" cargo test --all-targets -q >/dev/null 2>&1
+            /usr/bin/time -a -o times.txt -f "$(rustc --version | cut -d' ' -f2) $label run tests: %es" env "$@" cargo test --all-targets -q >/dev/null 2>&1
           }
           measure "debug-on " X=1
           measure "debug-off" CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
@@ -31,3 +31,4 @@ jobs:
           measure "debug-on " X=1
           measure "debug-off" CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
           du -sh target
+          cat times.txt
