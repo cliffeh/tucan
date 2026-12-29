@@ -23,12 +23,6 @@ jobs:
     name: cargo bench
     runs-on: ubuntu-latest
     continue-on-error: true
-    env:
-      # NB keeps criterion's results out of target/, which rust-cache saves:
-      # its cleanup empties criterion's baseline directories without removing
-      # them, and criterion then fails to compare against them. A baseline from
-      # a previous run on a shared runner means little anyway
-      CRITERION_HOME: ${{ runner.temp }}/criterion
     steps:
       - uses: actions/checkout@v5
 
@@ -39,6 +33,13 @@ jobs:
       # --quick takes far fewer samples: plenty for a rough read on shared
       # runners, whose timings vary run to run anyway
       - name: Run benchmarks
+        env:
+          # NB keeps criterion's results out of target/, which rust-cache saves:
+          # its cleanup empties criterion's baseline directories without
+          # removing them, and criterion then fails to compare against them. A
+          # baseline from a previous run on a shared runner means little anyway.
+          # (Set per step: the runner context isn't available in a job's env)
+          CRITERION_HOME: ${{ runner.temp }}/criterion
         run: |
           set -o pipefail
           cargo bench --bench build --bench serve -- --quick --noplot | tee bench.txt
@@ -48,6 +49,7 @@ jobs:
         env:
           # NB on pull requests github.sha is a temporary merge commit
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          CRITERION_HOME: ${{ runner.temp }}/criterion
         run: |
           {
             echo '## Benchmarks'
