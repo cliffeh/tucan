@@ -1,0 +1,12 @@
+[package]
+name = "tucan-codegen"
+description = "generates and compiles the source of binaries that serve static websites"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+quote.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tucan-runtime.workspace = true
+walkdir.workspace = true
