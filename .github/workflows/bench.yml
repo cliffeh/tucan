@@ -33,6 +33,12 @@ jobs:
       # --quick takes far fewer samples: plenty for a rough read on shared
       # runners, whose timings vary run to run anyway
       - name: Run benchmarks
+        # NB keeps criterion's results out of target/, which rust-cache saves:
+        # its cleanup empties criterion's baseline directories without
+        # removing them, and criterion then fails to compare against them.
+        # A baseline from a previous run on a shared runner means little anyway
+        env:
+          CRITERION_HOME: ${{ runner.temp }}/criterion
         run: |
           set -o pipefail
           cargo bench --bench build --bench serve -- --quick --noplot | tee bench.txt
