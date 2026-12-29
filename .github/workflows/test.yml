@@ -19,40 +19,27 @@ env:
 
 jobs:
   test:
-    name: cargo test (${{ matrix.prewarm }})
+    name: cargo test
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        prewarm: [none, all-serial, targeted-parallel, targeted-parallel-fg]
     steps:
-      # TEMPORARY profiling: read the toolchain from the runner's lazily-loaded
-      # disk before rustc needs it
-      - name: Prewarm toolchain
-        if: matrix.prewarm != 'none'
-        run: |
-          TC=$(rustc --print sysroot)
-          HOST=$(rustc -vV | sed -n 's/^host: //p')
-          # only what rustc/cargo load: shared libs, binaries, and the host std rlibs
-          ls -d "$TC"/lib/*.so* "$TC"/bin/* "$TC/lib/rustlib/$HOST/lib"/* "$TC/lib/rustlib/$HOST/bin"/* 2>/dev/null > /tmp/prewarm-files
-          du -shc $(cat /tmp/prewarm-files) | tail -1
-          case "${{ matrix.prewarm }}" in
-            all-serial)
-              nohup sh -c "find '$TC/lib' -type f -exec cat {} + > /dev/null" >/dev/null 2>&1 & ;;
-            targeted-parallel)
-              nohup sh -c "xargs -P 8 -n 1 cat < /tmp/prewarm-files > /dev/null" >/dev/null 2>&1 & ;;
-            targeted-parallel-fg)
-              /usr/bin/time -f "prewarm read: %es" sh -c "xargs -P 8 -n 1 cat < /tmp/prewarm-files > /dev/null" ;;
-          esac
-
-      - uses: actions/checkout@v5
-
       # uses the runner's preinstalled stable Rust (updated with the runner
       # image, typically within a couple of weeks of a release) rather than
       # spending ~10s installing the latest. rustc is also needed at test time:
-      # the CLI tests compile a generated site with it
-      - name: Rust version
-        run: rustc --version
+      # the CLI tests compile a generated site with it.
+      #
+      # The runner's disk loads data lazily on first read, so the first rustc
+      # run would spend several seconds reading the toolchain (~600 MB) off
+      # disk. Reading it in the background, while checkout and the cache
+      # restore run, saves ~5s per run.
+      - name: Prewarm Rust toolchain
+        run: |
+          rustc --version
+          TC=$(rustc --print sysroot)
+          HOST=$(rustc -vV | sed -n 's/^host: //p')
+          nohup sh -c "find '$TC/bin' '$TC/lib' '$TC/lib/rustlib/$HOST/lib' '$TC/lib/rustlib/$HOST/bin' \
+            -maxdepth 1 -type f -print0 | xargs -0 -P 8 -n 1 cat" >/dev/null 2>&1 &
+
+      - uses: actions/checkout@v5
 
       # PRs restore main's cache; only main saves, so PR caches don't crowd it out
       - uses: Swatinem/rust-cache@v2
@@ -60,5 +47,4 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
-        run: |
-          /usr/bin/time -f "cargo test: %es" cargo test --all-targets
+        run: cargo test --all-targets
