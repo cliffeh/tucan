@@ -37,4 +37,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
-        run: cargo test --all-targets
+        # NB plain `cargo test` skips the benchmarks, which take seconds even in
+        # test mode (run them with `cargo bench`)
+        run: cargo test
