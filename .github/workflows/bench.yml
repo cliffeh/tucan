@@ -4,9 +4,12 @@ name: Benchmarks
 # fail the workflow, so it never blocks merging. Results are in the run summary.
 
 on:
+  # skipped when a change only touches these docs
   pull_request:
+    paths-ignore: [README.md, TODO.md]
   push:
     branches: [main]
+    paths-ignore: [README.md, TODO.md]
 
 permissions:
   contents: read
