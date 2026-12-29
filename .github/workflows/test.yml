@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        prewarm: [none, background, foreground]
+        prewarm: [none, all-serial, targeted-parallel, targeted-parallel-fg]
     steps:
       # TEMPORARY profiling: read the toolchain from the runner's lazily-loaded
       # disk before rustc needs it
@@ -32,12 +32,18 @@ jobs:
         if: matrix.prewarm != 'none'
         run: |
           TC=$(rustc --print sysroot)
-          du -sh "$TC/lib"
-          if [ "${{ matrix.prewarm }}" = background ]; then
-            nohup sh -c "find '$TC/lib' -type f -exec cat {} + > /dev/null" >/dev/null 2>&1 &
-          else
-            /usr/bin/time -f "prewarm read: %es" sh -c "find '$TC/lib' -type f -exec cat {} + > /dev/null"
-          fi
+          HOST=$(rustc -vV | sed -n 's/^host: //p')
+          # only what rustc/cargo load: shared libs, binaries, and the host std rlibs
+          ls -d "$TC"/lib/*.so* "$TC"/bin/* "$TC/lib/rustlib/$HOST/lib"/* "$TC/lib/rustlib/$HOST/bin"/* 2>/dev/null > /tmp/prewarm-files
+          du -shc $(cat /tmp/prewarm-files) | tail -1
+          case "${{ matrix.prewarm }}" in
+            all-serial)
+              nohup sh -c "find '$TC/lib' -type f -exec cat {} + > /dev/null" >/dev/null 2>&1 & ;;
+            targeted-parallel)
+              nohup sh -c "xargs -P 8 -n 1 cat < /tmp/prewarm-files > /dev/null" >/dev/null 2>&1 & ;;
+            targeted-parallel-fg)
+              /usr/bin/time -f "prewarm read: %es" sh -c "xargs -P 8 -n 1 cat < /tmp/prewarm-files > /dev/null" ;;
+          esac
 
       - uses: actions/checkout@v5
 
