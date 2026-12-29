@@ -10,3 +10,14 @@ quote = "1.0.47"
 tempfile = "3.27.0"
 thiserror = "2.0.24"
 walkdir = "3.1.1"
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+[[bench]]
+name = "build"
+harness = false
+
+[[bench]]
+name = "serve"
+harness = false
