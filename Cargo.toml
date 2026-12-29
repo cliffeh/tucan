@@ -1,18 +1,36 @@
-[package]
-name = "tucan"
+[workspace]
+members = ["crates/*"]
+# NB so a plain `cargo test` (or build, etc.) covers every crate, not just the CLI
+default-members = [".", "crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
-description = "package static websites into a single binary"
 
-[dependencies]
+[workspace.dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
+criterion = "0.8.2"
 quote = "1.0.47"
 tempfile = "3.27.0"
 thiserror = "2.0.27"
+tucan-codegen = { path = "crates/tucan-codegen", version = "0.1.0" }
+tucan-runtime = { path = "crates/tucan-runtime", version = "0.1.0" }
 walkdir = "3.1.1"
 
+[package]
+name = "tucan"
+description = "package static websites into a single binary"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+clap.workspace = true
+tucan-codegen.workspace = true
+tucan-runtime.workspace = true
+
 [dev-dependencies]
-criterion = "0.8.2"
+criterion.workspace = true
+tempfile.workspace = true
 
 [[bench]]
 name = "build"

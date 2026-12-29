@@ -1,0 +1,9 @@
+[package]
+name = "tucan-runtime"
+description = "the HTTP server embedded in binaries built by tucan"
+version.workspace = true
+edition.workspace = true
+
+# NB no dependencies, ever: this crate's source is compiled into generated sites
+# with plain rustc (see src/lib.rs)
+[dependencies]

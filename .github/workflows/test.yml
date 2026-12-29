@@ -22,7 +22,7 @@ env:
 
 jobs:
   test:
-    name: cargo test
+    name: cargo test --workspace
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -42,4 +42,4 @@ jobs:
       - name: Run tests
         # NB plain `cargo test` skips the benchmarks, which take seconds even in
         # test mode (run them with `cargo bench`)
-        run: cargo test
+        run: cargo test --workspace
