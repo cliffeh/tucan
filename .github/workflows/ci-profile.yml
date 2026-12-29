@@ -12,24 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Environment
+      - name: Measure
         run: |
-          rustup show
-          env | grep -iE '^(rust|cargo)' || true
-          cat ~/.cargo/config.toml ~/.cargo/config 2>/dev/null || true
-          nproc
-      - name: Preinstalled toolchain
-        run: |
-          cargo fetch -q
-          time cargo test --all-targets --no-run -q
-          for i in 1 2 3; do touch src/lib.rs src/main.rs; /usr/bin/time -f "rebuild tucan (debug on): %es" cargo test --all-targets --no-run -q; done
-          for i in 1 2; do touch src/lib.rs src/main.rs; CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 /usr/bin/time -f "rebuild tucan (debug off): %es" cargo test --all-targets --no-run -q; done
-          cargo test --all-targets -q --timings >/dev/null 2>&1; true
-      - name: Updated toolchain
-        run: |
+          measure() {
+            label=$1; shift
+            env "$@" cargo test --all-targets --no-run -q 2>/dev/null   # warm deps for this profile
+            for i in 1 2 3; do
+              env "$@" cargo clean -q -p tucan
+              /usr/bin/time -f "$(rustc --version | cut -d' ' -f2) $label fresh tucan build: %es" env "$@" cargo test --all-targets --no-run -q 2>/dev/null
+            done
+            /usr/bin/time -f "$(rustc --version | cut -d' ' -f2) $label run tests: %es" env "$@" cargo test --all-targets -q >/dev/null 2>&1
+          }
+          measure "debug-on " X=1
+          measure "debug-off" CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+          measure "line-only" CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only
           rustup update stable --no-self-update >/dev/null 2>&1
-          rustc --version
           cargo clean -q
-          time cargo test --all-targets --no-run -q
-          for i in 1 2 3; do touch src/lib.rs src/main.rs; /usr/bin/time -f "rebuild tucan (debug on): %es" cargo test --all-targets --no-run -q; done
-          for i in 1 2; do touch src/lib.rs src/main.rs; CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 /usr/bin/time -f "rebuild tucan (debug off): %es" cargo test --all-targets --no-run -q; done
+          measure "debug-on " X=1
+          measure "debug-off" CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+          du -sh target
