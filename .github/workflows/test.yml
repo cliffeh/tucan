@@ -19,9 +19,26 @@ env:
 
 jobs:
   test:
-    name: cargo test
+    name: cargo test (${{ matrix.prewarm }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        prewarm: [none, background, foreground]
     steps:
+      # TEMPORARY profiling: read the toolchain from the runner's lazily-loaded
+      # disk before rustc needs it
+      - name: Prewarm toolchain
+        if: matrix.prewarm != 'none'
+        run: |
+          TC=$(rustc --print sysroot)
+          du -sh "$TC/lib"
+          if [ "${{ matrix.prewarm }}" = background ]; then
+            nohup sh -c "find '$TC/lib' -type f -exec cat {} + > /dev/null" >/dev/null 2>&1 &
+          else
+            /usr/bin/time -f "prewarm read: %es" sh -c "find '$TC/lib' -type f -exec cat {} + > /dev/null"
+          fi
+
       - uses: actions/checkout@v5
 
       # uses the runner's preinstalled stable Rust (updated with the runner
@@ -37,17 +54,4 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run tests
-        run: |
-          # TEMPORARY profiling
-          /usr/bin/time -f "rustc --version again: %es" rustc --version
-          /usr/bin/time -f "cargo fetch: %es" cargo fetch
-          /usr/bin/time -f "build (no run): %es" cargo test --all-targets --no-run --timings 2>&1 | grep -vE '^\s*$'
-          /usr/bin/time -f "run tests: %es" cargo test --all-targets -q 2>&1 | grep -E 'test result|time'
-          /usr/bin/time -f "rebuild after touch: %es" sh -c 'touch src/lib.rs src/main.rs && cargo test --all-targets --no-run -q 2>/dev/null'
-          python3 - <<'PY'
-          import json, re, glob
-          html = open(sorted(glob.glob("target/cargo-timings/cargo-timing*.html"))[-1]).read()
-          units = json.loads(re.search(r"const UNIT_DATA = (\[.*?\]);", html, re.S).group(1))
-          for u in sorted(units, key=lambda u: -u["duration"]):
-              print(f'{u["duration"]:6.2f}s  start {u["start"]:5.2f}s  {u["name"]} {u.get("target","")}')
-          PY
+        run: /usr/bin/time -f "cargo test: %es" cargo test --all-targets
