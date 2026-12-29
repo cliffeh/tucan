@@ -1,10 +1,11 @@
 use std::{
     borrow::Cow,
     collections::HashMap,
+    fmt,
     io::{self, BufRead, BufReader, Read, Write},
     net::{IpAddr, TcpListener, TcpStream},
     thread,
-    time::SystemTime,
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
@@ -66,6 +67,68 @@ impl Log {
     }
 }
 
+/// Common Log Format, e.g.
+/// `127.0.0.1 - - [29/Dec/2026:23:06:57 +0000] "GET / HTTP/1.1" 200 408`,
+/// with `-` for whatever is missing (e.g. the request, if the client sent none).
+impl fmt::Display for Log {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} - - [", self.client_ip)?;
+        write_timestamp(f, self.timestamp)?;
+        f.write_str("] \"")?;
+        if self.request_line.is_empty() {
+            f.write_str("-")?;
+        } else {
+            // NB escapes quotes and control characters, so a client can't
+            // forge or break up log lines
+            write!(f, "{}", self.request_line.escape_debug())?;
+        }
+        f.write_str("\" ")?;
+        match self.status_code {
+            0 => f.write_str("-")?,
+            status_code => write!(f, "{}", status_code)?,
+        }
+        match self.response_size {
+            Some(response_size) => write!(f, " {}", response_size),
+            None => f.write_str(" -"),
+        }
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// Writes `time` in UTC as e.g. `29/Dec/2026:23:06:57 +0000`.
+fn write_timestamp(f: &mut fmt::Formatter, time: SystemTime) -> fmt::Result {
+    let secs = time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, secs_of_day) = (secs / 86400, secs % 86400);
+
+    // converts days since 1970-01-01 to a date, per Howard Hinnant's
+    // civil_from_days (https://howardhinnant.github.io/date_algorithms.html),
+    // using years that start on March 1st so leap days come last
+    let days = days + 719_468; // days since 0000-03-01
+    let era = days / 146_097; // 400-year eras
+    let day_of_era = days % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = (month_from_march + 2) % 12; // 0 for January
+    let year = era * 400 + year_of_era + u64::from(month < 2);
+
+    write!(
+        f,
+        "{:02}/{}/{}:{:02}:{:02}:{:02} +0000",
+        day,
+        MONTHS[month as usize],
+        year,
+        secs_of_day / 3600,
+        secs_of_day / 60 % 60,
+        secs_of_day % 60
+    )
+}
+
 pub fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>, bind_addr: &str) -> io::Result<()> {
     let listener = TcpListener::bind(bind_addr)?;
     // NB reports the actual address, e.g. the port chosen for "127.0.0.1:0"
@@ -86,7 +149,7 @@ fn handle_incoming_client<'r>(
 ) {
     match incoming {
         Ok(stream) => match handle_tcp_stream(stream, route_map) {
-            Ok(log) => println!("{:?}", log),
+            Ok(log) => println!("{}", log),
             Err(e) => eprintln!("{}", e),
         },
         // TODO print timestamp?

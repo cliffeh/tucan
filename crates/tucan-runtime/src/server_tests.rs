@@ -1,5 +1,6 @@
 use super::*;
 use std::net::Shutdown;
+use std::time::Duration;
 
 const PAGE: &[u8] = b"<h1>hello</h1>";
 
@@ -279,4 +280,89 @@ fn closed_connection_sends_nothing() {
     assert_eq!(response, "");
     assert_eq!(log.status_code, 0);
     assert_eq!(log.request_line, "");
+}
+
+// --- log format ---
+
+/// A log entry for `request_line` from 127.0.0.1, `secs` after the epoch.
+fn log_at(secs: u64, request_line: &str, status_code: u16, response_size: Option<usize>) -> Log {
+    Log {
+        client_ip: IpAddr::from([127, 0, 0, 1]),
+        timestamp: UNIX_EPOCH + Duration::from_secs(secs),
+        request_line: request_line.into(),
+        status_code,
+        response_size,
+    }
+}
+
+#[test]
+fn log_uses_common_log_format() {
+    let log = log_at(1798585617, "GET / HTTP/1.1", 200, Some(408));
+    assert_eq!(
+        log.to_string(),
+        r#"127.0.0.1 - - [29/Dec/2026:23:06:57 +0000] "GET / HTTP/1.1" 200 408"#
+    );
+}
+
+#[test]
+fn log_shows_missing_values_as_dashes() {
+    let not_found = log_at(0, "GET /nope HTTP/1.1", 404, None);
+    assert_eq!(
+        not_found.to_string(),
+        r#"127.0.0.1 - - [01/Jan/1970:00:00:00 +0000] "GET /nope HTTP/1.1" 404 -"#
+    );
+
+    // a client that closed the connection without sending a request
+    let no_request = log_at(0, "", 0, None);
+    assert_eq!(
+        no_request.to_string(),
+        r#"127.0.0.1 - - [01/Jan/1970:00:00:00 +0000] "-" - -"#
+    );
+}
+
+#[test]
+fn log_shows_ipv6_clients() {
+    let mut log = log_at(0, "GET / HTTP/1.1", 200, Some(0));
+    log.client_ip = IpAddr::from([0, 0, 0, 0, 0, 0, 0, 1]);
+    assert!(log.to_string().starts_with("::1 - - ["));
+}
+
+#[test]
+fn log_escapes_request_line() {
+    let log = log_at(0, "GET /\"a\\b\"\x1b[31m\tc HTTP/1.1", 400, Some(0));
+    assert_eq!(
+        log.to_string(),
+        r#"127.0.0.1 - - [01/Jan/1970:00:00:00 +0000] "GET /\"a\\b\"\u{1b}[31m\tc HTTP/1.1" 400 0"#
+    );
+}
+
+#[test]
+fn log_timestamps_are_utc_dates() {
+    // (seconds since the epoch, expected timestamp), checked against Python's
+    // datetime.fromtimestamp(secs, timezone.utc)
+    for (secs, expected) in [
+        (0, "01/Jan/1970:00:00:00"),
+        (951782400, "29/Feb/2000:00:00:00"), // leap day in a leap century
+        (951868799, "29/Feb/2000:23:59:59"),
+        (4102444799, "31/Dec/2099:23:59:59"), // end of a year
+        (4107542400, "01/Mar/2100:00:00:00"), // 2100 isn't a leap year
+        (253402300799, "31/Dec/9999:23:59:59"),
+    ] {
+        let log = log_at(secs, "GET / HTTP/1.1", 200, Some(0));
+        let expected = format!("[{} +0000]", expected);
+        assert!(
+            log.to_string().contains(&expected),
+            "{} gave {}, expected {}",
+            secs,
+            log,
+            expected
+        );
+    }
+}
+
+#[test]
+fn log_timestamps_before_the_epoch_show_the_epoch() {
+    let mut log = log_at(0, "GET / HTTP/1.1", 200, Some(0));
+    log.timestamp = UNIX_EPOCH - Duration::from_secs(1);
+    assert!(log.to_string().contains("[01/Jan/1970:00:00:00 +0000]"));
 }
