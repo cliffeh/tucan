@@ -8,7 +8,7 @@ description = "package static websites into a single binary"
 clap = { version = "4.6.10", features = ["derive"] }
 quote = "1.0.47"
 tempfile = "3.27.0"
-thiserror = "2.0.24"
+thiserror = "2.0.27"
 walkdir = "3.1.1"
 
 [dev-dependencies]
