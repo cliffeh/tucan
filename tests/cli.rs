@@ -1,8 +1,12 @@
 //! End-to-end tests that run the `tucan` binary.
 
 use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 fn tucan(args: &[&str], cwd: &Path) -> Output {
@@ -35,6 +39,52 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
     haystack
         .windows(needle.len())
         .any(|window| window == needle.as_bytes())
+}
+
+/// A server process that is killed when dropped, even if the test panics.
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts `program` with `args`, then waits until it accepts connections on `addr`.
+fn start_server(program: &Path, args: &[&str], addr: &str) -> Server {
+    let server = Server(
+        Command::new(program)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while TcpStream::connect(addr).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "server never listened on {}",
+            addr
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    server
+}
+
+/// An address on a port that was free a moment ago.
+fn free_addr() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().to_string()
+}
+
+fn http_get(addr: &str, path: &str) -> String {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    write!(stream, "GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n", path).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
 }
 
 // --- source ---
@@ -169,6 +219,87 @@ fn build_reports_compile_errors() {
         stderr(&output)
     );
     assert!(!out.path().join("site").exists());
+}
+
+// --- serving ---
+
+#[test]
+fn serve_listens_on_bind_address() {
+    let site = index_site();
+    let addr = free_addr();
+    let _server = start_server(
+        Path::new(env!("CARGO_BIN_EXE_tucan")),
+        &["serve", "--bind", &addr, site.path().to_str().unwrap()],
+        &addr,
+    );
+
+    assert!(http_get(&addr, "/").ends_with("\r\n\r\ntucan-test-home-page"));
+    assert!(http_get(&addr, "/docs/").ends_with("\r\n\r\ntucan-test-docs-page"));
+    let redirect = http_get(&addr, "/docs");
+    assert!(redirect.starts_with("HTTP/1.1 301 Moved Permanently\r\n"));
+    assert!(redirect.contains("\r\nLocation: /docs/\r\n"));
+    assert!(http_get(&addr, "/nope").starts_with("HTTP/1.1 404 Not Found\r\n"));
+}
+
+#[test]
+fn serve_fails_when_address_is_in_use() {
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = taken.local_addr().unwrap().to_string();
+    let out = TempDir::new().unwrap();
+
+    let output = tucan(&["serve", "--bind", &addr, &fixture_site()], out.path());
+
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("IoError"), "{}", stderr(&output));
+}
+
+#[test]
+fn built_binary_serves_on_bind_address() {
+    let site = index_site();
+    let out = TempDir::new().unwrap();
+    let binary = out.path().join("server");
+    let output = tucan(
+        &[
+            "-o",
+            binary.to_str().unwrap(),
+            "build",
+            site.path().to_str().unwrap(),
+        ],
+        out.path(),
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    // serves on the given address, with either flag spelling
+    for flag in ["--bind", "-b"] {
+        let addr = free_addr();
+        let _server = start_server(&binary, &[flag, &addr], &addr);
+        assert!(http_get(&addr, "/").ends_with("\r\n\r\ntucan-test-home-page"));
+        assert!(http_get(&addr, "/docs").contains("\r\nLocation: /docs/\r\n"));
+    }
+
+    // --help prints usage
+    let help = Command::new(&binary).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).starts_with("usage: server [-b|--bind ADDRESS]"));
+
+    // bad arguments exit with usage
+    for args in [&["--bind"][..], &["--nope"][..]] {
+        let bad = Command::new(&binary).args(args).output().unwrap();
+        assert_eq!(bad.status.code(), Some(2), "args {:?}", args);
+        assert!(String::from_utf8_lossy(&bad.stderr).contains("usage: server "));
+    }
+
+    // an address that's in use is reported, not a panic
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = taken.local_addr().unwrap().to_string();
+    let in_use = Command::new(&binary)
+        .args(["--bind", &addr])
+        .output()
+        .unwrap();
+    assert_eq!(in_use.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&in_use.stderr).contains(&format!("error listening on {}", addr))
+    );
 }
 
 // --- errors ---

@@ -41,6 +41,10 @@ enum Commands {
     Serve {
         /// Path containing the static files to serve
         path: PathBuf,
+
+        /// Address to listen on
+        #[arg(short, long, default_value = tucan::DEFAULT_BIND_ADDR)]
+        bind: String,
     },
     /// Outputs source code without compiling it (for debugging)
     Source {
@@ -201,7 +205,7 @@ fn main() -> Result<(), TucanError> {
             let code = generate_code(&path, &template)?;
             compile_code(code, output)
         }
-        Commands::Serve { path } => {
+        Commands::Serve { path, bind } => {
             // TODO add an option to allow the user to skip/warn on errors
             let entries = walk_files(&path).collect::<Result<Vec<_>, _>>()?;
 
@@ -232,7 +236,7 @@ fn main() -> Result<(), TucanError> {
             }
 
             let route_map = create_route_map(&routes);
-            serve(&route_map);
+            serve(&route_map, &bind)?;
 
             Ok(())
         }

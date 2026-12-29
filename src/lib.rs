@@ -7,7 +7,7 @@ use std::{
     time::SystemTime,
 };
 
-const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
+pub const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 
 pub struct Route<'r> {
     pub uri: Cow<'r, str>,
@@ -45,18 +45,16 @@ impl Log {
     }
 }
 
-// TODO this should probably return errors?
-pub fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>) {
-    // TODO parameterize
-    let bind_addr = DEFAULT_BIND_ADDR;
-    // TODO handle error
-    let listener = TcpListener::bind(bind_addr).unwrap();
+pub fn serve<'r>(route_map: &'r HashMap<&'r str, &'r Route>, bind_addr: &str) -> io::Result<()> {
+    let listener = TcpListener::bind(bind_addr)?;
 
     thread::scope(|s| {
         for mut incoming in listener.incoming() {
             s.spawn(move || handle_incoming_client(&mut incoming, route_map));
         }
     });
+
+    Ok(())
 }
 
 fn handle_incoming_client<'r>(
