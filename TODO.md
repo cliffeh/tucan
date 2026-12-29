@@ -5,6 +5,7 @@
 * improved error handling
 * improved logging
 * default index pages
+* CLI option for an alternative path for rustc
 * TESTS!
 * add basic command-line options to [main.template.rs](./assets/main.template.rs)
   * bind, dump, help, et al

@@ -14,13 +14,11 @@ This is a hobby project that is currently the simplest possible thing that (more
 
 ## How do I use it?
 
-The above will 
-
-You give it an input directory of static files and it outputs a single binary file with no external dependencies that can be used to serve those files over HTTP. Note that in order to compile said binary you must have `rustc` installed.
+tucan takes a directory of static files as input and outputs a single binary file with no external dependencies that can be used to serve those files over HTTP. Note that in order to compile said binary (i.e., `tucan build`) you must have `rustc` installed.
 
 ## Why does it exist?
 
-Why not? There may not actually be a use case for a tool like this, but I implemented similar in C a while back (see: [canner](https://github.com/cliffeh/canner)) and it's fashionable these days to reimplement things in Rust, so I did so.
+Why not? There may not actually be a use case for a tool like this, but I implemented similar in C a while back (see: [canner](https://github.com/cliffeh/canner)) and I've heard it's fashionable these days to reimplement things in Rust.
 
 ## Links
 
